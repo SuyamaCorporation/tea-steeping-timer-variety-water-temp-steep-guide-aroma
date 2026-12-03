@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>お茶蒸らしタイマー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+body{background:#0c1a0e;}
+.tea-card{cursor:pointer;transition:all .15s;}
+.tea-card:hover{transform:translateY(-2px);}
+.tea-card.selected{ring:2px;outline:2px solid #86efac;}
+@keyframes brew { 0%{opacity:.4;transform:scale(.95)} 50%{opacity:1;transform:scale(1)} 100%{opacity:.4;transform:scale(.95)} }
+.brewing { animation: brew 2s ease-in-out infinite; }
+@keyframes spin-slow { to { transform:rotate(360deg); } }
+.spin-slow { animation: spin-slow 8s linear infinite; }
+</style>
+</head>
+<body class="min-h-screen text-white p-4">
+<div class="max-w-2xl mx-auto">
+  <h1 class="text-2xl font-bold text-center mb-1 text-green-300">お茶蒸らしタイマー</h1>
+  <p class="text-center text-green-600 text-sm mb-5">茶葉を選んでカウントダウン開始</p>
+
+  <!-- Tea selector -->
+  <div class="grid grid-cols-4 sm:grid-cols-5 gap-2 mb-5" id="tea-grid" role="listbox" aria-label="お茶の種類選択"></div>
+
+  <!-- Selected tea info -->
+  <div id="tea-info" class="bg-green-950 border border-green-800 rounded-xl p-4 mb-5 hidden">
+    <div class="flex items-start gap-4">
+      <div id="tea-emoji" class="text-4xl"></div>
+      <div class="flex-1">
+        <h2 id="tea-name" class="font-bold text-green-300 text-lg"></h2>
+        <div class="flex gap-4 mt-1 text-sm text-green-400">
+          <span>🌡️ <span id="tea-temp"></span></span>
+          <span>⏱️ <span id="tea-time-label"></span></span>
+        </div>
+        <p id="tea-aroma" class="text-xs text-green-500 mt-1"></p>
+        <p id="tea-flavor" class="text-xs text-slate-400 mt-0.5"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Timer -->
+  <div class="bg-green-950 border border-green-800 rounded-xl p-6 text-center mb-4">
+    <div id="timer-ring" class="relative w-40 h-40 mx-auto mb-4">
+      <svg class="w-full h-full -rotate-90" viewBox="0 0 120 120" aria-hidden="true">
+        <circle cx="60" cy="60" r="52" fill="none" stroke="#166534" stroke-width="8"/>
+        <circle id="progress-circle" cx="60" cy="60" r="52" fill="none" stroke="#4ade80" stroke-width="8"
+          stroke-dasharray="326.7" stroke-dashoffset="326.7" stroke-linecap="round"
+          style="transition:stroke-dashoffset .5s linear"/>
+      </svg>
+      <div class="absolute inset-0 flex flex-col items-center justify-center">
+        <div id="timer-display" class="text-4xl font-bold text-green-300 font-mono">0:00</div>
+        <div id="timer-state" class="text-xs text-green-500">待機中</div>
+      </div>
+    </div>
+
+    <div class="flex justify-center gap-3">
+      <button id="start-btn" class="px-6 py-2.5 bg-green-600 hover:bg-green-500 rounded-lg font-semibold transition disabled:opacity-40" aria-label="タイマー開始">開始</button>
+      <button id="stop-btn" class="px-6 py-2.5 bg-slate-700 hover:bg-slate-600 rounded-lg font-semibold transition" aria-label="タイマーリセット">リセット</button>
+    </div>
+
+    <div id="done-msg" class="hidden mt-4 text-green-300 font-semibold brewing">
+      ☕ お茶が蒸らし完了です！
+    </div>
+  </div>
+
+  <!-- Steep counter -->
+  <div class="bg-green-950 border border-green-800 rounded-xl p-3 text-center text-sm text-green-500" id="steep-info"></div>
+</div>
+
+<script>
+const TEAS = [
+  { name:'玉露', emoji:'🍵', temp:50, time:120, steep:3, aroma:'甘く濃厚なうま味', flavor:'フレーバー: 甘み・旨味・低渋み', color:'bg-green-900' },
+  { name:'抹茶', emoji:'🍵', temp:70, time:30, steep:1, aroma:'青草・海苔のような香り', flavor:'フレーバー: 旨味・甘み・ほろ苦', color:'bg-green-800' },
+  { name:'煎茶', emoji:'🍵', temp:75, time:60, steep:3, aroma:'爽やかな青葉の香り', flavor:'フレーバー: 渋み・甘み・旨味のバランス', color:'bg-green-700' },
+  { name:'ほうじ茶', emoji:'🍵', temp:95, time:30, steep:4, aroma:'香ばしいロースト香', flavor:'フレーバー: 甘み・苦み・ロースト', color:'bg-amber-900' },
+  { name:'玄米茶', emoji:'🍵', temp:90, time:30, steep:3, aroma:'炒り米の香ばしさ', flavor:'フレーバー: ナッツ・軽渋み', color:'bg-yellow-900' },
+  { name:'アッサム', emoji:'🫖', temp:95, time:240, steep:2, aroma:'モルト・麦芽の豊かな香り', flavor:'フレーバー: コク・渋み・ミルクと好相性', color:'bg-red-900' },
+  { name:'ダージリン', emoji:'🫖', temp:90, time:180, steep:2, aroma:'マスカテル・花のような香気', flavor:'フレーバー: 渋み・花香・複雑さ', color:'bg-amber-800' },
+  { name:'アールグレイ', emoji:'🫖', temp:93, time:180, steep:2, aroma:'ベルガモットの爽やかな柑橘香', flavor:'フレーバー: フローラル・柑橘・紅茶', color:'bg-blue-900' },
+  { name:'白茶', emoji:'🌸', temp:75, time:180, steep:5, aroma:'花蜜・干し草の繊細な香り', flavor:'フレーバー: 甘み・ハチミツ・淡い旨味', color:'bg-slate-700' },
+  { name:'白毫銀針', emoji:'🌸', temp:70, time:240, steep:5, aroma:'銀毫の清らかな甘み', flavor:'フレーバー: 甘さ・柔らかい旨味', color:'bg-slate-600' },
+  { name:'鉄観音', emoji:'🌿', temp:90, time:60, steep:7, aroma:'蘭の花・ミルクのような芳香', flavor:'フレーバー: 花香・甘み・後味の余韻', color:'bg-teal-900' },
+  { name:'武夷岩茶', emoji:'🌿', temp:95, time:30, steep:8, aroma:'ロースト・ミネラル・岩韻', flavor:'フレーバー: 岩香・炭焼き・深いコク', color:'bg-stone-800' },
+  { name:'プーアル', emoji:'🍂', temp:95, time:30, steep:10, aroma:'大地・木・発酵の複雑な香り', flavor:'フレーバー: 土気・甘み・深い後味', color:'bg-amber-950' },
+  { name:'カモミール', emoji:'🌼', temp:95, time:300, steep:1, aroma:'リンゴのような甘い花香', flavor:'フレーバー: 甘み・ハーブ・リラックス効果', color:'bg-yellow-800' },
+  { name:'ペパーミント', emoji:'🌿', temp:95, time:300, steep:1, aroma:'清涼感あふれるメントール香', flavor:'フレーバー: 爽快・清涼・すっきり', color:'bg-teal-800' },
+  { name:'ラベンダー', emoji:'💜', temp:90, time:300, steep:1, aroma:'甘くフローラルな紫の香り', flavor:'フレーバー: 花香・甘み・穏やかな苦み', color:'bg-purple-900' },
+  { name:'ローズヒップ', emoji:'🌹', temp:95, time:300, steep:1, aroma:'酸味のある甘酸っぱい赤い実香', flavor:'フレーバー: 酸味・甘み・ビタミンC豊富', color:'bg-rose-900' },
+  { name:'ルイボス', emoji:'🧡', temp:95, time:300, steep:1, aroma:'バニラ・ハチミツのような甘い香り', flavor:'フレーバー: 甘み・ナッツ・タンニン少なめ', color:'bg-orange-900' },
+  { name:'ジャスミン茶', emoji:'🌸', temp:80, time:120, steep:3, aroma:'ジャスミンの甘く官能的な花香', flavor:'フレーバー: 花香・甘み・緑茶ベース', color:'bg-pink-900' },
+  { name:'菊花茶', emoji:'🌼', temp:90, time:180, steep:2, aroma:'菊の清涼感ある花香', flavor:'フレーバー: 甘み・清涼・花香', color:'bg-yellow-700' },
+];
+
+let selectedTea = null, timer = null, remaining = 0, total = 0;
+const CIRCUMFERENCE = 2 * Math.PI * 52;
+
+function formatTime(s) {
+  const m = Math.floor(s/60), sec = s%60;
+  return `${m}:${sec.toString().padStart(2,'0')}`;
+}
+
+function renderTeas() {
+  const grid = document.getElementById('tea-grid');
+  grid.innerHTML = TEAS.map((t,i) => `
+    <div class="tea-card ${t.color} rounded-xl p-2 text-center border border-transparent hover:border-green-500"
+         role="option" aria-selected="false" tabindex="0"
+         data-idx="${i}" aria-label="${t.name}を選択">
+      <div class="text-2xl">${t.emoji}</div>
+      <div class="text-xs text-green-200 mt-1 leading-tight">${t.name}</div>
+    </div>
+  `).join('');
+  grid.querySelectorAll('.tea-card').forEach(el => {
+    el.addEventListener('click', () => selectTea(+el.dataset.idx));
+    el.addEventListener('keydown', e => (e.key==='Enter'||e.key===' ') && selectTea(+el.dataset.idx));
+  });
+}
+
+function selectTea(idx) {
+  selectedTea = TEAS[idx];
+  document.querySelectorAll('.tea-card').forEach((el,i) => {
+    el.setAttribute('aria-selected', i===idx?'true':'false');
+    el.style.outline = i===idx ? '2px solid #86efac' : 'none';
+  });
+  document.getElementById('tea-info').classList.remove('hidden');
+  document.getElementById('tea-emoji').textContent = selectedTea.emoji;
+  document.getElementById('tea-name').textContent = selectedTea.name;
+  document.getElementById('tea-temp').textContent = selectedTea.temp + '℃';
+  document.getElementById('tea-time-label').textContent = formatTime(selectedTea.time);
+  document.getElementById('tea-aroma').textContent = '🌸 ' + selectedTea.aroma;
+  document.getElementById('tea-flavor').textContent = selectedTea.flavor;
+  document.getElementById('steep-info').textContent = `${selectedTea.name}は ${selectedTea.steep}煎まで楽しめます`;
+  resetTimer();
+}
+
+function resetTimer() {
+  clearInterval(timer); timer=null;
+  remaining = selectedTea ? selectedTea.time : 0;
+  total = remaining;
+  document.getElementById('timer-display').textContent = formatTime(remaining);
+  document.getElementById('timer-state').textContent = '待機中';
+  document.getElementById('progress-circle').style.strokeDashoffset = CIRCUMFERENCE;
+  document.getElementById('done-msg').classList.add('hidden');
+}
+
+function startTimer() {
+  if (!selectedTea || timer) return;
+  document.getElementById('timer-state').textContent = '蒸らし中...';
+  document.getElementById('done-msg').classList.add('hidden');
+  timer = setInterval(() => {
+    remaining--;
+    document.getElementById('timer-display').textContent = formatTime(remaining);
+    const progress = 1 - remaining/total;
+    document.getElementById('progress-circle').style.strokeDashoffset = CIRCUMFERENCE * (1 - progress);
+    if (remaining <= 0) {
+      clearInterval(timer); timer=null;
+      document.getElementById('timer-state').textContent = '完了！';
+      document.getElementById('done-msg').classList.remove('hidden');
+      try { new Audio('data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAA==').play(); } catch(e) {}
+    }
+  }, 1000);
+}
+
+document.getElementById('start-btn').addEventListener('click', startTimer);
+document.getElementById('stop-btn').addEventListener('click', () => { clearInterval(timer); timer=null; resetTimer(); });
+
+renderTeas();
+selectTea(0);
+</script>
+</body>
+</html>
